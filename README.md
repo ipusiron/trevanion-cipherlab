@@ -304,6 +304,7 @@ trevanion-cipherlab/
 │   ├── load.js             # 画面と同じスクリプトの読み込みと、照合用の参照実装
 │   ├── core.test.js        # 計算部（逸話の手紙・3つの数え方・制約チェック・境界）
 │   ├── html.test.js        # index.html の静的な検査（CSP・id・aria・外部参照）
+│   ├── ui.test.js          # 保存を拒否した場合の動作、設定値の範囲、再編集、リンク生成
 │   ├── i18n.test.js        # 日英の辞書と画面の文言の対応
 │   ├── contrast.test.js    # 配色のコントラスト比と、狭い画面での折り返し
 │   ├── readme.test.js      # README と ENCRYPTION.md の記述を実装と突き合わせる

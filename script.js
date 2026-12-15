@@ -243,15 +243,40 @@ const decRun = document.getElementById('dec-run');               // 実行ボタ
 const decResult = document.getElementById('dec-result');           // 結果表示エリア
 const decHighlight = document.getElementById('dec-highlight');     // ハイライト表示エリア
 
+function configureOffset(input) {
+  input.max = String(Core.MAX_OFFSET);
+  input.required = true;
+}
+configureOffset(decOffset);
+
+// 入力・句読点を変えたときだけ、全設定を試した候補表も無効になる。
+for (const field of [decText, decPuncts, decOffset, decCountMode, decMode]) {
+  field.addEventListener('input', () => {
+    copyRequest++;
+    toast.classList.remove('show');
+    decResult.textContent = '';
+    decHighlight.textContent = '';
+    decSegmented.textContent = '';
+    decSegmented.hidden = true;
+    if (decToFrequency) decToFrequency.hash = '';
+    if (field === decText || field === decPuncts) {
+      rerenderers.delete('sweep');
+      decSweepResult.replaceChildren();
+      decSweepResult.hidden = true;
+    }
+  });
+}
+
 /**
  * 復号実行ボタンのイベントリスナー
  * 入力されたテキストからトレヴァニオン暗号を抽出し、結果を表示
  */
 decRun?.addEventListener('click', () => {
+  if (!decOffset.reportValidity()) return;
   // 入力値の取得と正規化
   const text = decText.value || '';
   const puncts = normalizePuncts(decPuncts.value || '、。,.!?;:\'');
-  const offset = Math.max(1, parseInt(decOffset.value || '3', 10));
+  const offset = decOffset.valueAsNumber;
   const countMode = decCountMode.value;
   const mode = decMode.value;
 
@@ -272,7 +297,8 @@ decRun?.addEventListener('click', () => {
 
   // ほかのツールへ渡すリンク（URL のハッシュに載せる。サーバーへは送られない）
   if (decToFrequency) {
-    const payload = (words ? words.join(' ') : message).slice(0, 2000);
+    // UTF-16単位の抽出や文字数制限で片割れになったサロゲートは、URL化の前に置換する。
+    const payload = (words ? words.join(' ') : message).slice(0, 2000).replace(/[\uD800-\uDFFF]/gu, '\uFFFD');
     decToFrequency.href = payload
       ? `https://ipusiron.github.io/frequency-analyzer/#text=${encodeURIComponent(payload)}`
       : 'https://ipusiron.github.io/frequency-analyzer/';
@@ -285,8 +311,8 @@ decRun?.addEventListener('click', () => {
     localStorage.setItem('tcl_offset', String(offset));
     localStorage.setItem('tcl_countmode', countMode);
     localStorage.setItem('tcl_mode', mode);
-  } catch (e) {
-    console.warn('LocalStorageの保存に失敗:', e);
+  } catch {
+    // 保存を拒否された場合も、画面の結果はそのまま使える。
   }
 });
 
@@ -385,56 +411,30 @@ function clearOldSettings() {
   location.reload();
 }
 
-// 初期ロード時に設定復元
-window.addEventListener('DOMContentLoaded', ()=>{
-  // 文字コードから直接アポストロフィーを生成
-  const apostrophe = String.fromCharCode(39); // ASCII apostrophe
-  const defaultPuncts = "、。,.!?;:" + apostrophe;
-
-
-  try{
-    const p = localStorage.getItem('tcl_puncts');
-    const o = localStorage.getItem('tcl_offset');
-    const cm = localStorage.getItem('tcl_countmode');
-    const m = localStorage.getItem('tcl_mode');
-
-    // 句読点セットを設定（アポストロフィーが含まれていない古い設定を更新）
-    let finalPuncts = p || defaultPuncts;
-    decPuncts.value = finalPuncts;
-
-
-    // 文字ごとに確認
-    for(let i = 0; i < decPuncts.value.length; i++) {
-    }
-
-    if(o) decOffset.value = o;
-    if (cm && [...decCountMode.options].some((o) => o.value === cm)) decCountMode.value = cm;
-    if (m && [...decMode.options].some((o) => o.value === m)) decMode.value = m;
-  }catch(e){
-    console.error('Error in DOMContentLoaded:', e);
+function readSetting(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
   }
+}
 
-  // 暗号化タブの句読点セットも同様に設定
-  const encPunctsInput = document.getElementById('puncts-input');
-  if(encPunctsInput) {
-    const encP = localStorage.getItem('tcl_puncts');
-    let finalEncPuncts = encP || defaultPuncts;
-    if(encP && !encP.includes(apostrophe)) {
-      finalEncPuncts = encP + apostrophe;
-    }
-    encPunctsInput.value = finalEncPuncts;
+window.addEventListener('DOMContentLoaded', () => {
+  const puncts = readSetting('tcl_puncts') || Core.DEFAULT_PUNCTS;
+  const offset = Number(readSetting('tcl_offset'));
+  const countMode = readSetting('tcl_countmode');
+  const mode = readSetting('tcl_mode');
+  decPuncts.value = puncts;
+  if (Number.isInteger(offset) && offset >= 1 && offset <= Core.MAX_OFFSET) {
+    decOffset.value = String(offset);
   }
+  if ([...decCountMode.options].some(o => o.value === countMode)) decCountMode.value = countMode;
+  if ([...decMode.options].some(o => o.value === mode)) decMode.value = mode;
 
-  // 自動生成タブの句読点セットも同様に設定
-  const autoPunctsInput = document.getElementById('auto-puncts');
-  if(autoPunctsInput) {
-    const autoP = localStorage.getItem('tcl_puncts');
-    let finalAutoPuncts = autoP || defaultPuncts;
-    if(autoP && !autoP.includes(apostrophe)) {
-      finalAutoPuncts = autoP + apostrophe;
-    }
-    autoPunctsInput.value = finalAutoPuncts;
-  }
+  // 暗号化と自動生成では、古い保存値にもアポストロフィーを補う。
+  const encPuncts = puncts.includes("'") ? puncts : puncts + "'";
+  punctsInput.value = encPuncts;
+  document.getElementById('auto-puncts').value = encPuncts;
 });
 
 /* ==========================================================================
@@ -444,17 +444,24 @@ window.addEventListener('DOMContentLoaded', ()=>{
 // DOM要素の取得
 const copyBtn = document.getElementById('copy-result');
 const toast = document.getElementById('toast');
+let toastTimer;
+let copyRequest = 0;
+I18n.onChange(() => {
+  copyRequest++;
+  toast.classList.remove('show');
+});
 
 /**
  * トースト通知を表示する関数
  * @param {string} message - 表示するメッセージ
  */
 function showToast(message) {
+  clearTimeout(toastTimer);
   toast.textContent = message;
   toast.classList.add('show');  // スライドインアニメーション
 
   // 2秒後に自動で非表示
-  setTimeout(() => {
+  toastTimer = setTimeout(() => {
     toast.classList.remove('show');
   }, 2000);
 }
@@ -463,34 +470,13 @@ function showToast(message) {
  * コピーボタンのイベントリスナー
  * 抽出結果をクリップボードにコピーする
  */
-copyBtn?.addEventListener('click', async () => {
-  const resultText = decResult.textContent || '';
-
-  // コピーする内容があるかチェック
-  if (!resultText.trim()) {
+copyBtn?.addEventListener('click', () => {
+  const result = decResult.textContent;
+  if (!result.trim()) {
     showToast(I18n.t('toast.nothingToCopy'));
     return;
   }
-
-  try {
-    // 現代的なClipboard APIを使用
-    await navigator.clipboard.writeText(resultText);
-    showToast(I18n.t('toast.copied'));
-  } catch (err) {
-    // 古いブラウザー向けのフォールバック
-    try {
-      const textArea = document.createElement('textarea');
-      textArea.value = resultText;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');  // 非推奨だがフォールバックとして使用
-      document.body.removeChild(textArea);
-      showToast(I18n.t('toast.copied'));
-    } catch (fallbackErr) {
-      console.error('Copy failed:', fallbackErr);
-      showToast(I18n.t('toast.copyFailed'));
-    }
-  }
+  copyToClipboard(result, I18n.t('toast.copied'));
 });
 
 /* ==========================================================================
@@ -606,11 +592,21 @@ function renderCheck(plain, cover, puncts, offset, countSpaces) {
   encPreview.innerHTML = renderHighlight(cover, extraction.indices, puncts);
 }
 
+configureOffset(encOffset);
+for (const field of [encPlain, encCover, punctsInput, encOffset, countSpacesChk]) {
+  field.addEventListener('input', () => {
+    rerenderers.delete('check');
+    encReport.replaceChildren();
+    encPreview.replaceChildren();
+  });
+}
+
 encCheck?.addEventListener('click', ()=>{
+  if (!encOffset.reportValidity()) return;
   const plain = (encPlain.value || '').replace(/\r?\n/g,'');
   const cover = encCover.value || '';
   const puncts = normalizePuncts(punctsInput.value || '、。,.!?;:');
-  const offset = Math.max(1, parseInt(encOffset.value||'3', 10));
+  const offset = encOffset.valueAsNumber;
   const countSpaces = !!countSpacesChk.checked;
   showAgain('check', () => renderCheck(plain, cover, puncts, offset, countSpaces));
 });
@@ -1241,24 +1237,31 @@ function generateAndDisplayCandidates(plaintext, puncts, offset, countSpaces, st
 }
 
 async function copyToClipboard(text, successMessage) {
+  const request = ++copyRequest;
+  const origin = document.activeElement;
+  let copied = false;
   try {
     await navigator.clipboard.writeText(text);
-    showToast(successMessage);
-  } catch (err) {
-    // Fallback
+    copied = true;
+  } catch {
+    // 待っている間に別の操作へ移っていれば、選択範囲やフォーカスを奪わない。
+    if (request !== copyRequest || origin !== document.activeElement) return;
+    const area = document.createElement('textarea');
     try {
-      const textArea = document.createElement('textarea');
-      textArea.value = text;
-      document.body.appendChild(textArea);
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-      showToast(successMessage);
-    } catch (fallbackErr) {
-      console.error('Copy failed:', fallbackErr);
-      showToast(I18n.t('toast.copyFailed'));
+      area.value = text;
+      area.readOnly = true;
+      area.style.position = 'fixed';
+      document.body.appendChild(area);
+      area.select();
+      copied = document.execCommand('copy');
+    } catch {
+      copied = false;
+    } finally {
+      area.remove();
+      origin?.focus({ preventScroll: true });
     }
   }
+  if (request === copyRequest) showToast(copied ? successMessage : I18n.t('toast.copyFailed'));
 }
 
 /* ==========================================================================
