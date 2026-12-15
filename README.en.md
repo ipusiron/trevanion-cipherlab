@@ -264,6 +264,7 @@ trevanion-cipherlab/
 │   ├── load.js             # loads the same scripts the screen does, plus a reference implementation
 │   ├── core.test.js        # the calculation layer (the letter, the three ways of counting, the check, the edges)
 │   ├── html.test.js        # static checks on index.html (CSP, ids, aria, external references)
+│   ├── ui.test.js          # handling blocked storage, invalid offsets, edits and links
 │   ├── i18n.test.js        # the two dictionaries against the wording on screen
 │   ├── contrast.test.js    # contrast ratios and wrapping on narrow screens
 │   ├── readme.test.js      # the README and ENCRYPTION.md against the implementation
